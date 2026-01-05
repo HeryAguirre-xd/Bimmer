@@ -30,7 +30,8 @@ async function triggerScrape() {
         const data = await response.json();
 
         if (response.ok) {
-            showToast(`Scraping complete! Found ${data.total_scraped} listings.`, 'success');
+            const count = data.total_scraped || 0;
+            showToast(`Scraping complete! Found ${count} listings.`, 'success');
             // Reload page to show new listings
             setTimeout(() => {
                 window.location.reload();
@@ -47,7 +48,7 @@ async function triggerScrape() {
 }
 
 // Handle filter form submission
-document.getElementById('filterForm').addEventListener('submit', function(e) {
+document.getElementById('filterForm').addEventListener('submit', function (e) {
     e.preventDefault();
 
     const formData = new FormData(this);
@@ -84,7 +85,7 @@ setInterval(async () => {
 }, 300000); // 5 minutes
 
 // Initialize on page load
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function () {
     // Populate filter values from URL
     const params = new URLSearchParams(window.location.search);
 

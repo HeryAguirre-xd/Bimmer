@@ -35,16 +35,16 @@ class EdmundsScraper(BaseScraper):
     # Requires JavaScript
     REQUIRES_JAVASCRIPT = True
 
-    # CSS selectors for Edmunds
-    SEARCH_RESULTS_SELECTOR = "[data-tracking-parent='srp-listing']"
-    LISTING_CARD_SELECTOR = "[data-tracking-parent='srp-listing']"
-    VEHICLE_DETAILS_SELECTOR = "[data-tracking-parent='vdp']"
+    # CSS selectors for Edmunds (updated for 2026 site structure)
+    SEARCH_RESULTS_SELECTOR = "main, [class*='listing'], [class*='inventory']"
+    LISTING_CARD_SELECTOR = "a[href*='/inventory/']"
+    VEHICLE_DETAILS_SELECTOR = "[class*='vehicle'], main"
 
     def __init__(
         self,
         db_session: Optional[AsyncSession] = None,
         engine: Optional[ScraperEngine] = None,
-        zip_code: str = "90210",
+        zip_code: str = "98101",
         search_radius: int = 100,
     ):
         """Initialize Edmunds scraper.

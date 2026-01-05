@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 from playwright.async_api import Browser, Page, async_playwright
-from playwright_stealth import stealth_async
+from playwright_stealth import Stealth
 
 from app.config import get_settings
 from app.scrapers.utils import get_default_headers, random_delay, rate_limiter
@@ -55,7 +55,7 @@ class ScraperEngine:
         self._client = httpx.AsyncClient(
             timeout=httpx.Timeout(self.timeout),
             follow_redirects=True,
-            http2=True,
+            http2=False,  # Disable HTTP2 to avoid h2 dependency
         )
         return self
 
@@ -147,7 +147,7 @@ class ScraperEngine:
     ) -> Optional[str]:
         """Fetch a JavaScript-rendered page using Playwright.
 
-        Uses "wait for selector" instead of hard waits.
+        Uses "wait for selector" with fallback to just waiting for page load.
 
         Args:
             url: URL to fetch
@@ -165,6 +165,7 @@ class ScraperEngine:
 
             try:
                 browser = await self._get_browser()
+                
                 context = await browser.new_context(
                     user_agent=get_default_headers()["User-Agent"],
                     viewport={"width": 1920, "height": 1080},
@@ -176,18 +177,46 @@ class ScraperEngine:
 
                 # Apply stealth techniques if requested (for Cloudflare, etc.)
                 if use_stealth:
-                    await stealth_async(page)
+                    stealth = Stealth()
+                    await stealth.apply_stealth_async(page)
 
                 try:
-                    await page.goto(url, wait_until="domcontentloaded")
+                    # Navigate to the page
+                    await page.goto(url, wait_until="networkidle", timeout=timeout_ms)
 
-                    # Wait for specific selector instead of hard wait
-                    await page.wait_for_selector(wait_for, timeout=timeout_ms)
+                    # Try to wait for the specific selector, but don't fail if not found
+                    try:
+                        await page.wait_for_selector(wait_for, timeout=10000)
+                    except Exception:
+                        # Selector not found, try fallback selectors
+                        logger.warning(f"Primary selector '{wait_for}' not found, trying fallbacks...")
+                        fallback_selectors = [
+                            "main",
+                            "[class*='listing']",
+                            "[class*='result']",
+                            "[class*='inventory']",
+                            "[class*='vehicle']",
+                            "article",
+                            ".container",
+                            "body",
+                        ]
+                        for fallback in fallback_selectors:
+                            try:
+                                await page.wait_for_selector(fallback, timeout=3000)
+                                logger.info(f"Found fallback selector: {fallback}")
+                                break
+                            except Exception:
+                                continue
 
-                    # Small delay to ensure any dynamic content finishes loading
-                    await random_delay(0.5, 1.0)
+                    # Wait a bit more for dynamic content
+                    await random_delay(2.0, 3.0)
 
                     content = await page.content()
+                    
+                    # Log page info for debugging
+                    title = await page.title()
+                    logger.info(f"Page loaded: '{title}' ({len(content)} bytes)")
+                    
                     return content
 
                 finally:

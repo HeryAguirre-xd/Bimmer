@@ -234,19 +234,22 @@ async def dashboard(
 
 
 @app.post("/api/scrape")
-async def trigger_scrape(background_tasks: BackgroundTasks):
+async def trigger_scrape(
+    background: bool = Query(False, description="Run in background"),
+):
     """Manually trigger the scraper."""
     global scrape_in_progress
 
     if scrape_in_progress:
         return {"status": "error", "detail": "Scrape already in progress"}
 
-    # Run scraping in background
-    background_tasks.add_task(run_all_scrapers)
+    # Run scraping synchronously (wait for results)
+    result = await run_all_scrapers()
 
     return {
-        "status": "started",
-        "message": "Scraping started in background. Refresh page in a few minutes.",
+        "status": result.get("status", "completed"),
+        "total_scraped": result.get("total_scraped", 0),
+        "message": f"Scraping complete! Found {result.get('total_scraped', 0)} listings.",
     }
 
 

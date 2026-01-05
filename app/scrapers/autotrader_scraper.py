@@ -34,23 +34,23 @@ class AutoTraderScraper(BaseScraper):
     # AutoTrader requires JavaScript rendering
     REQUIRES_JAVASCRIPT = True
 
-    # CSS selectors for AutoTrader (these may need updates if site changes)
-    SEARCH_RESULTS_SELECTOR = "[data-cmp='listingsContainer']"
-    LISTING_CARD_SELECTOR = "[data-cmp='inventoryListing']"
-    VEHICLE_DETAILS_SELECTOR = "[data-cmp='vehicleDetails']"
+    # CSS selectors for AutoTrader (updated for 2026 site structure)
+    SEARCH_RESULTS_SELECTOR = "main, [class*='listing'], [class*='inventory']"
+    LISTING_CARD_SELECTOR = "a[href*='/cars-for-sale/vehicledetails']"
+    VEHICLE_DETAILS_SELECTOR = "[class*='vehicle'], main"
 
     def __init__(
         self,
         db_session: Optional[AsyncSession] = None,
         engine: Optional[ScraperEngine] = None,
-        zip_code: str = "90210",
+        zip_code: str = "98101",
     ):
         """Initialize AutoTrader scraper.
 
         Args:
             db_session: Database session for saving listings
             engine: Scraper engine for HTTP requests
-            zip_code: ZIP code for location-based search (default: Beverly Hills)
+            zip_code: ZIP code for location-based search (default: Seattle, WA)
         """
         super().__init__(db_session)
         self._engine = engine
@@ -161,28 +161,34 @@ class AutoTraderScraper(BaseScraper):
         soup = BeautifulSoup(html, "lxml")
         urls = []
 
-        # Find all listing cards
-        listings = soup.select(self.LISTING_CARD_SELECTOR)
+        # Try multiple patterns to find listing links
+        patterns = [
+            "a[href*='/cars-for-sale/vehicledetails']",
+            "a[href*='vehicledetails']",
+            "[class*='listing'] a[href*='/cars-for-sale/']",
+            "[class*='inventory'] a[href]",
+        ]
 
-        for listing in listings:
-            # Look for the main listing link
-            link = listing.select_one("a[href*='/cars-for-sale/vehicledetails']")
-            if link:
-                href = link.get("href", "")
-                if href.startswith("/"):
-                    href = f"{self.BASE_URL}{href}"
-                urls.append(href)
-
-        # Also try alternative link patterns
-        if not urls:
-            links = soup.select("a[href*='vehicledetails']")
+        for pattern in patterns:
+            links = soup.select(pattern)
             for link in links:
                 href = link.get("href", "")
-                if "/cars-for-sale/vehicledetails" in href:
+                if "vehicledetails" in href or ("/cars-for-sale/" in href and "bmw" in href.lower()):
                     if href.startswith("/"):
                         href = f"{self.BASE_URL}{href}"
-                    if href not in urls:
+                    if href not in urls and "vehicledetails" in href:
                         urls.append(href)
+            if urls:
+                logger.info(f"Found {len(urls)} listings using pattern: {pattern}")
+                break
+
+        # Debug: Log page structure if no results
+        if not urls:
+            logger.warning(f"No listings found. Page has {len(soup.find_all('a'))} total links")
+            # Log some sample links for debugging
+            sample_links = soup.select("a[href*='cars-for-sale']")[:5]
+            for link in sample_links:
+                logger.debug(f"Sample link: {link.get('href', 'no-href')}")
 
         return urls
 

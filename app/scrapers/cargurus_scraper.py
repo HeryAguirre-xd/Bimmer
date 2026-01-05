@@ -41,16 +41,16 @@ class CarGurusScraper(BaseScraper):
     # Requires JavaScript and stealth
     REQUIRES_JAVASCRIPT = True
 
-    # CSS selectors for CarGurus
-    SEARCH_RESULTS_SELECTOR = "[data-cg-ft='srp-listing-blade']"
-    LISTING_CARD_SELECTOR = "[data-cg-ft='srp-listing-blade']"
-    VEHICLE_DETAILS_SELECTOR = "[data-cg-ft='vdp-vehicle-overview']"
+    # CSS selectors for CarGurus (updated for 2026 site structure)
+    SEARCH_RESULTS_SELECTOR = "main, [class*='listing'], [class*='result']"
+    LISTING_CARD_SELECTOR = "a[href*='/Cars/'][href*='listing']"
+    VEHICLE_DETAILS_SELECTOR = "[class*='vehicle'], main"
 
     def __init__(
         self,
         db_session: Optional[AsyncSession] = None,
         engine: Optional[ScraperEngine] = None,
-        zip_code: str = "90210",
+        zip_code: str = "98101",
         search_radius: int = 100,
     ):
         """Initialize CarGurus scraper.
@@ -172,36 +172,46 @@ class CarGurusScraper(BaseScraper):
         soup = BeautifulSoup(html, "lxml")
         urls = []
 
-        # Find all listing blades
-        listings = soup.select(self.LISTING_CARD_SELECTOR)
+        # Try multiple patterns to find listing links
+        patterns = [
+            "a[href*='/listing/']",
+            "a[href*='listingId']",
+            "a[href*='vdp.action']",
+            "a[href*='/Cars/'][href*='inventorylisting']",
+            "[class*='listing'] a[href]",
+            "[class*='result'] a[href*='/Cars/']",
+        ]
 
-        for listing in listings:
-            # Check if model matches filter (if specified)
-            if self._filter_model:
-                title = listing.get_text()
-                if self._filter_model not in title.upper():
-                    continue
-
-            # Look for listing links
-            link = listing.select_one("a[href*='/listing/']")
-            if not link:
-                link = listing.select_one("a[href*='listingId']")
-
-            if link:
+        for pattern in patterns:
+            links = soup.select(pattern)
+            for link in links:
                 href = link.get("href", "")
-                if href.startswith("/"):
-                    href = f"{self.BASE_URL}{href}"
-                urls.append(href)
+                
+                # Filter by model if specified
+                if self._filter_model:
+                    text = link.get_text() or ""
+                    parent_text = link.parent.get_text() if link.parent else ""
+                    if self._filter_model not in text.upper() and self._filter_model not in parent_text.upper():
+                        continue
 
-        # Fallback: find all vdp links
+                # Validate it's a listing URL
+                if any(x in href for x in ['/listing/', 'listingId', 'vdp.action', 'vehicledetail']):
+                    if href.startswith("/"):
+                        href = f"{self.BASE_URL}{href}"
+                    if href not in urls:
+                        urls.append(href)
+            
+            if urls:
+                logger.info(f"Found {len(urls)} listings using pattern: {pattern}")
+                break
+
+        # Debug: Log page structure if no results
         if not urls:
-            vdp_links = soup.select("a[href*='vdp.action']")
-            for link in vdp_links:
-                href = link.get("href", "")
-                if href.startswith("/"):
-                    href = f"{self.BASE_URL}{href}"
-                if href not in urls:
-                    urls.append(href)
+            logger.warning(f"No listings found. Page has {len(soup.find_all('a'))} total links")
+            # Check for blocking page indicators
+            page_text = soup.get_text().lower()
+            if "blocked" in page_text or "captcha" in page_text or "security" in page_text:
+                logger.error("Page appears to be blocked by anti-bot protection")
 
         return urls
 

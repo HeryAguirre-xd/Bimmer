@@ -13,10 +13,15 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        extra="ignore",  # Allow extra env vars without validation errors
     )
 
     # Database
     database_url: str = "postgresql+asyncpg://user:password@localhost:5432/bimmer_scraper"
+
+    # Location Settings
+    zip_code: str = "98101"  # Seattle, WA
+    search_radius: int = 100
 
     # Scraper Settings
     scrape_delay_min: float = 1.0
