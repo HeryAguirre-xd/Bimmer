@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BimmerScraper - BMW Vehicle Aggregator</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-brand">
+            <span class="logo">BMW</span>
+            <span class="brand-text">BimmerScraper</span>
+        </div>
+        <div class="nav-actions">
+            <span class="last-update" id="lastUpdate">Last scrape: {{ last_scrape or 'Never' }}</span>
+            <button class="btn btn-primary" id="scrapeBtn" onclick="triggerScrape()">
+                <span class="btn-icon">&#8635;</span> Run Scraper
+            </button>
+        </div>
+    </nav>
+
+    <main class="container">
+        <!-- Stats Cards -->
+        <section class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-icon blue">&#128663;</div>
+                <div class="stat-content">
+                    <span class="stat-value" id="totalListings">{{ stats.total_listings }}</span>
+                    <span class="stat-label">Total Listings</span>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon green">&#36;</div>
+                <div class="stat-content">
+                    <span class="stat-value" id="avgPrice">${{ "{:,.0f}".format(stats.price.avg or 0) }}</span>
+                    <span class="stat-label">Average Price</span>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon orange">&#128200;</div>
+                <div class="stat-content">
+                    <span class="stat-value" id="priceRange">${{ "{:,.0f}".format(stats.price.min or 0) }} - ${{ "{:,.0f}".format(stats.price.max or 0) }}</span>
+                    <span class="stat-label">Price Range</span>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon purple">&#128197;</div>
+                <div class="stat-content">
+                    <span class="stat-value" id="yearRange">{{ stats.years.min or 'N/A' }} - {{ stats.years.max or 'N/A' }}</span>
+                    <span class="stat-label">Year Range</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Scraper Status -->
+        <section class="scraper-status">
+            <h3>Scraper Status</h3>
+            <div class="status-grid">
+                <div class="status-item">
+                    <span class="status-dot {{ 'active' if scheduler_running else 'inactive' }}"></span>
+                    <span>Auto-Scrape: {{ 'Running (Daily)' if scheduler_running else 'Stopped' }}</span>
+                </div>
+                <div class="status-item">
+                    <span class="source-badge autotrader">AutoTrader</span>
+                    <span class="source-badge cargurus">CarGurus</span>
+                    <span class="source-badge edmunds">Edmunds</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Filters -->
+        <section class="filters">
+            <h3>Filter Listings</h3>
+            <form id="filterForm" class="filter-grid">
+                <div class="filter-group">
+                    <label for="model">Model</label>
+                    <input type="text" id="model" name="model" placeholder="e.g., M3, X5, 330i">
+                </div>
+                <div class="filter-group">
+                    <label for="yearMin">Year Min</label>
+                    <input type="number" id="yearMin" name="year_min" placeholder="2018" min="1990" max="2026">
+                </div>
+                <div class="filter-group">
+                    <label for="yearMax">Year Max</label>
+                    <input type="number" id="yearMax" name="year_max" placeholder="2024" min="1990" max="2026">
+                </div>
+                <div class="filter-group">
+                    <label for="priceMax">Max Price</label>
+                    <input type="number" id="priceMax" name="price_max" placeholder="50000" step="1000">
+                </div>
+                <div class="filter-group">
+                    <label for="sortBy">Sort By</label>
+                    <select id="sortBy" name="sort_by">
+                        <option value="price">Price</option>
+                        <option value="year">Year</option>
+                        <option value="mileage">Mileage</option>
+                    </select>
+                </div>
+                <div class="filter-actions">
+                    <button type="submit" class="btn btn-primary">Apply Filters</button>
+                    <button type="button" class="btn btn-secondary" onclick="clearFilters()">Clear</button>
+                </div>
+            </form>
+        </section>
+
+        <!-- Listings Table -->
+        <section class="listings-section">
+            <h3>BMW Listings <span class="listing-count" id="listingCount">({{ listings|length }} showing)</span></h3>
+
+            {% if listings %}
+            <div class="listings-grid">
+                {% for listing in listings %}
+                <div class="listing-card">
+                    <div class="listing-image">
+                        {% if listing.image_urls and listing.image_urls|length > 0 %}
+                        <img src="{{ listing.image_urls[0] }}" alt="{{ listing.year }} BMW {{ listing.model }}" onerror="this.src='/static/img/placeholder.png'">
+                        {% else %}
+                        <div class="no-image">No Image</div>
+                        {% endif %}
+                    </div>
+                    <div class="listing-details">
+                        <h4 class="listing-title">{{ listing.year }} BMW {{ listing.model }}</h4>
+                        <div class="listing-meta">
+                            {% if listing.series %}<span class="series-badge">{{ listing.series }}</span>{% endif %}
+                            {% if listing.engine_code %}<span class="engine-badge">{{ listing.engine_code }}</span>{% endif %}
+                        </div>
+                        <div class="listing-specs">
+                            <span class="spec">
+                                <strong>Price:</strong>
+                                {% if listing.price %}${{ "{:,.0f}".format(listing.price) }}{% else %}Contact{% endif %}
+                            </span>
+                            <span class="spec">
+                                <strong>Mileage:</strong>
+                                {% if listing.mileage %}{{ "{:,}".format(listing.mileage) }} mi{% else %}N/A{% endif %}
+                            </span>
+                            {% if listing.exterior_color %}
+                            <span class="spec"><strong>Exterior:</strong> {{ listing.exterior_color }}</span>
+                            {% endif %}
+                        </div>
+                        <div class="listing-sources">
+                            <strong>Sources:</strong>
+                            {% for source in listing.sources %}
+                            <a href="{{ source.source_url }}" target="_blank" class="source-link {{ source.source_name|lower }}">
+                                {{ source.source_name }}
+                            </a>
+                            {% endfor %}
+                        </div>
+                        <div class="listing-vin">VIN: {{ listing.vin }}</div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state">
+                <div class="empty-icon">&#128663;</div>
+                <h4>No listings yet</h4>
+                <p>Click "Run Scraper" to fetch BMW listings from AutoTrader, CarGurus, and Edmunds.</p>
+                <button class="btn btn-primary" onclick="triggerScrape()">Start Scraping</button>
+            </div>
+            {% endif %}
+        </section>
+
+        <!-- Pagination -->
+        {% if total_pages > 1 %}
+        <section class="pagination">
+            {% if page > 1 %}
+            <a href="?page={{ page - 1 }}" class="page-btn">&laquo; Previous</a>
+            {% endif %}
+            <span class="page-info">Page {{ page }} of {{ total_pages }}</span>
+            {% if page < total_pages %}
+            <a href="?page={{ page + 1 }}" class="page-btn">Next &raquo;</a>
+            {% endif %}
+        </section>
+        {% endif %}
+    </main>
+
+    <footer class="footer">
+        <p>BimmerScraper v0.1.0 | Aggregating BMW listings from AutoTrader, CarGurus, and Edmunds</p>
+    </footer>
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="loading-overlay" style="display: none;">
+        <div class="loading-spinner"></div>
+        <p>Scraping in progress... This may take a few minutes.</p>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div id="toast" class="toast"></div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
